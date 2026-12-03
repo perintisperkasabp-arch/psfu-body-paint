@@ -297,6 +297,7 @@
       <button id="btnDefaultRange" title="Reset ke rentang default (1 – H-4)">Default</button>
       <button id="btnRefresh" class="primary">Refresh</button>
       <span class="status-line"><span class="dot" id="liveDot"></span><span id="statusText">memuat…</span></span>
+      <span class="status-line" id="discStatus" title=""><span class="dot" id="discDot"></span><span id="discText">daftar bulan: memeriksa…</span></span>
     </div>
   </header>
 
@@ -437,8 +438,10 @@
   var MONTH_SHEETS_FALLBACK = [
     { month:9,  year:2026, id:"1pG6pBhF6QG5EDI81DuypQLwNse1j4r-P8hV-gHYaNzk" }, // September 2026
     { month:10, year:2026, id:"1hgPGbyq8thG7LW_38xmemi34EZBN40x1fha518xjDtg" }, // Oktober 2026
-    { month:11, year:2026, id:"19bwjxG2Jxm7KjOani0PH0h-pKd5haoWskWQ9FleSlLQ" }  // November 2026
+    { month:11, year:2026, id:"1qgaIN8YVsG0GjjzX0tPxVCdO2gWoRywpzwZMxJK5EgM" }, // November 2026
+    { month:12, year:2026, id:"19bwjxG2Jxm7KjOani0PH0h-pKd5haoWskWQ9FleSlLQ" }  // Desember 2026
   ];
+
   var MONTH_SHEETS = MONTH_SHEETS_FALLBACK.slice();
 
   function monthKey(year, month){ return year + '-' + (month<10 ? '0'+month : month); }
@@ -1462,11 +1465,25 @@
   // Dipanggil saat start dan tiap DISCOVERY_REFRESH_MS. Hasil yang valid
   // menggantikan daftar bulan sepenuhnya (folder Drive = sumber kebenaran);
   // hasil kosong/rusak diabaikan sehingga daftar yang sudah ada tetap dipakai.
+  function setDiscStatus(ok, text, detail){
+    document.getElementById('discDot').style.background = ok ? 'var(--good)' : 'var(--critical)';
+    document.getElementById('discText').textContent = text;
+    document.getElementById('discStatus').title = detail || '';
+  }
+
   function refreshMonthList(){
-    if (!DISCOVERY_URL) return Promise.resolve(false);
+    if (!DISCOVERY_URL){
+      setDiscStatus(false, 'daftar bulan: cadangan (deteksi otomatis belum aktif)', 'DISCOVERY_URL kosong');
+      return Promise.resolve(false);
+    }
     return fetchDiscovery().then(function(data){
       var list = validateDiscovered(data && data.sheets);
-      if (!list.length) return false;
+      if (!list.length){
+        setDiscStatus(false, 'daftar bulan: cadangan (Drive tidak mengembalikan file)', 'Respons Apps Script kosong / tidak valid');
+        if (window.console) console.warn('[PSFU] discovery kosong/tidak valid', data);
+        return false;
+      }
+      setDiscStatus(true, 'daftar bulan: otomatis dari Drive · dicek ' + new Date().toLocaleTimeString('id-ID'), list.length + ' bulan ditemukan');
       var before = JSON.stringify(sortMonthSheets(MONTH_SHEETS));
       var after = JSON.stringify(sortMonthSheets(list));
       if (before === after) return false;
@@ -1495,7 +1512,11 @@
         }
       }
       return true;
-    }).catch(function(){ return false; });
+    }).catch(function(err){
+      setDiscStatus(false, 'daftar bulan: cadangan (gagal terhubung ke Drive)', String(err && err.message || err));
+      if (window.console) console.warn('[PSFU] discovery gagal:', err);
+      return false;
+    });
   }
 
   function init(){
