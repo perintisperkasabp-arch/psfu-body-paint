@@ -1440,7 +1440,22 @@
     return out;
   }
 
-  function fetchDiscovery(){
+  // Jalur 1: fetch() biasa. Permintaan lintas-situs tanpa cookie, jadi tidak
+  // terganggu browser yang sedang login ke beberapa akun Google sekaligus.
+  function fetchDiscoveryViaFetch(){
+    var url = DISCOVERY_URL + (DISCOVERY_URL.indexOf('?')>=0 ? '&' : '?') + '_ts=' + Date.now();
+    var ctrl = (typeof AbortController !== 'undefined') ? new AbortController() : null;
+    var timer = setTimeout(function(){ if (ctrl) ctrl.abort(); }, 15000);
+    return fetch(url, { cache:'no-store', redirect:'follow', signal: ctrl ? ctrl.signal : undefined })
+      .then(function(res){
+        clearTimeout(timer);
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        return res.json();
+      }, function(err){ clearTimeout(timer); throw err; });
+  }
+
+  // Jalur 2 (cadangan): JSONP lewat tag <script>.
+  function fetchDiscoveryViaJsonp(){
     return new Promise(function(resolve, reject){
       jsonpCounter++;
       var cbName = '__psfuDiscovery' + jsonpCounter;
@@ -1459,6 +1474,14 @@
       script.onerror = function(){ finish(new Error('load error')); };
       script.src = DISCOVERY_URL + (DISCOVERY_URL.indexOf('?')>=0 ? '&' : '?') + 'callback=' + cbName + '&_ts=' + Date.now();
       document.head.appendChild(script);
+    });
+  }
+
+  function fetchDiscovery(){
+    return fetchDiscoveryViaFetch().catch(function(e1){
+      return fetchDiscoveryViaJsonp().catch(function(e2){
+        throw new Error('fetch: ' + (e1 && e1.message || e1) + ' · jsonp: ' + (e2 && e2.message || e2));
+      });
     });
   }
 
